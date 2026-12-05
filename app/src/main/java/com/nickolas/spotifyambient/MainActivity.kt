@@ -57,7 +57,17 @@ class MainActivity : ComponentActivity() {
 }
 
 class SpotifyNotificationListener : NotificationListenerService() {
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        // Recupera também a notificação que já estava na tela antes de abrir o app.
+        activeNotifications?.filter { it.packageName == "com.spotify.music" }?.forEach { saveSpotifyNotification(it) }
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        saveSpotifyNotification(sbn)
+    }
+
+    private fun saveSpotifyNotification(sbn: StatusBarNotification) {
         if (sbn.packageName != "com.spotify.music") return
         val n = sbn.notification
         val extras = n.extras ?: return
@@ -67,12 +77,11 @@ class SpotifyNotificationListener : NotificationListenerService() {
         if (title.isBlank()) return
 
         val prefs = getSharedPreferences("ambient", Context.MODE_PRIVATE)
-        val oldTrack = prefs.getString("track", "")
         var artSaved = false
         val art = try {
             val picture = extras.get(Notification.EXTRA_PICTURE) as? Bitmap
-            val large = extras.get(Notification.EXTRA_LARGE_ICON) as? Bitmap
-            picture ?: large
+            val largeIconBitmap = n.getLargeIcon()?.loadDrawable(this)?.toBitmapSafe()
+            picture ?: largeIconBitmap
         } catch (_: Exception) { null }
 
         if (art != null) {
@@ -92,15 +101,7 @@ class SpotifyNotificationListener : NotificationListenerService() {
             .putLong("updated_at", System.currentTimeMillis())
             .apply()
     }
-
-    override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        if (sbn.packageName == "com.spotify.music") {
-            getSharedPreferences("ambient", Context.MODE_PRIVATE).edit()
-                .putBoolean("playing", false).apply()
-        }
-    }
 }
-
 private fun Drawable.toBitmapSafe(): Bitmap {
     if (this is BitmapDrawable) return bitmap
     val w = intrinsicWidth.coerceAtLeast(1)
