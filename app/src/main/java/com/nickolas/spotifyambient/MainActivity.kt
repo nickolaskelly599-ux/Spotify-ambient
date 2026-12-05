@@ -1,14 +1,17 @@
 package com.nickolas.spotifyambient
 
-import android.app.Notification
-import android.content.ComponentName
-import android.content.Context
-import android.content.Intent
 import android.os.Bundle
-import android.provider.Settings
-import android.service.notification.NotificationListenerService
-import android.service.notification.StatusBarNotification
 import androidx.activity.ComponentActivity
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Palette
+import androidx.palette.graphics.Palette
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.activity.compose.setContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -57,208 +60,99 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-class SpotifyNotificationListener : NotificationListenerService() {
-    override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (sbn.packageName != "com.spotify.music") return
-        val extras = sbn.notification.extras ?: return
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-        val artist = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
-            ?: extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
-        getSharedPreferences("ambient", Context.MODE_PRIVATE).edit()
-            .putString("track", title)
-            .putString("artist", artist)
-            .putBoolean("spotify_seen", true)
-            .putBoolean("playing", true)
-            .apply()
-    }
-
-    override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        if (sbn.packageName == "com.spotify.music") {
-            getSharedPreferences("ambient", Context.MODE_PRIVATE).edit()
-                .putBoolean("playing", false).apply()
-        }
-    }
-}
-
 @Composable
 private fun AmbientScreen() {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val prefs = remember { context.getSharedPreferences("ambient", Context.MODE_PRIVATE) }
-    var syncEnabled by remember { mutableStateOf(prefs.getBoolean("sync_enabled", false)) }
-    var track by remember { mutableStateOf(prefs.getString("track", "").orEmpty()) }
-    var artist by remember { mutableStateOf(prefs.getString("artist", "").orEmpty()) }
-    var playing by remember { mutableStateOf(prefs.getBoolean("playing", false)) }
-    var accessGranted by remember { mutableStateOf(hasNotificationAccess(context)) }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            track = prefs.getString("track", "").orEmpty()
-            artist = prefs.getString("artist", "").orEmpty()
-            playing = prefs.getBoolean("playing", false)
-            accessGranted = hasNotificationAccess(context)
-            delay(1200)
+    var selectedUri by remember { mutableStateOf<Uri?>(null) }
+    var paletteColors by remember { mutableStateOf(listOf(0xFF9333EA.toInt(), 0xFF4C1D95.toInt(), 0xFFC084FC.toInt())) }
+    var chosenColor by remember { mutableIntStateOf(0xFF9333EA.toInt()) }
+    var imageName by remember { mutableStateOf("Nenhuma imagem selecionada") }
+    var loading by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            selectedUri = uri
+            imageName = uri.lastPathSegment?.substringAfterLast('/') ?: "Imagem selecionada"
         }
     }
-
-    MaterialTheme(colorScheme = darkColorScheme(
-        primary = Lilac,
-        secondary = Violet,
-        background = Night,
-        surface = Panel,
-        onBackground = Color.White,
-        onSurface = Color.White
-    )) {
-        Box(
-            modifier = Modifier.fillMaxSize().background(
-                Brush.verticalGradient(listOf(Color(0xFF170B26), Night, Color(0xFF08050D)))
-            )
-        ) {
-            Box(
-                Modifier.align(Alignment.TopEnd).size(230.dp)
-                    .background(Brush.radialGradient(listOf(Color(0x554C1D95), Color.Transparent)), CircleShape)
-            )
-            Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
-            ) {
+    LaunchedEffect(selectedUri) {
+        val uri = selectedUri ?: return@LaunchedEffect
+        loading = true
+        val result = withContext(Dispatchers.IO) {
+            runCatching {
+                val bitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                    ?: throw IllegalStateException("Não foi possível abrir a imagem.")
+                val p = Palette.from(bitmap).maximumColorCount(12).generate()
+                val colors = listOfNotNull(p.vibrantSwatch, p.darkVibrantSwatch, p.lightVibrantSwatch,
+                    p.mutedSwatch, p.darkMutedSwatch, p.lightMutedSwatch).distinctBy { it.rgb }.map { it.rgb }
+                if (colors.isEmpty()) listOf(p.getDominantColor(0xFF9333EA.toInt())) else colors
+            }
+        }
+        result.onSuccess { colors -> paletteColors = colors; chosenColor = colors.first(); errorMessage = null }
+            .onFailure { errorMessage = it.message ?: "Falha ao analisar imagem." }
+        loading = false
+    }
+    MaterialTheme(colorScheme = darkColorScheme(primary = Lilac, secondary = Violet, background = Night, surface = Panel)) {
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF170B26), Night, Color(0xFF08050D))))) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier.size(44.dp).clip(RoundedCornerShape(15.dp))
-                            .background(Brush.linearGradient(listOf(Color(0xFF4C1D95), Violet, Lilac))),
-                        contentAlignment = Alignment.Center
-                    ) { Icon(Icons.Default.GraphicEq, null, tint = Color.White, modifier = Modifier.size(25.dp)) }
+                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(15.dp)).background(Brush.linearGradient(listOf(Color(0xFF4C1D95), Violet, Lilac))), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.GraphicEq, null, tint = Color.White, modifier = Modifier.size(25.dp))
+                    }
                     Spacer(Modifier.width(12.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Column {
                         Text("AMBIENT", fontSize = 18.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
-                        Text("FEEL THE SOUND.", color = Lilac, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                        Text("COLOR LAB · BETA", color = Lilac, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
                     }
                     Spacer(Modifier.weight(1f))
-                    Surface(color = Color(0xFF1E1530), shape = CircleShape, border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF49305F))) {
-                        Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(6.dp).background(if (accessGranted) Color(0xFF4ADE80) else Color(0xFFFBBF24), CircleShape))
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (accessGranted) "READY" else "SETUP", color = if (accessGranted) Color(0xFF86EFAC) else Color(0xFFFCD34D), fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
+                    Text("TEST BUILD", color = Lilac, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                 }
-
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text("YOUR MUSIC.", fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp)
-                    Text("YOUR ATMOSPHERE.", fontSize = 25.sp, lineHeight = 30.sp, fontWeight = FontWeight.Black,
-                        color = Lilac, letterSpacing = (-1).sp)
-                    Text("Transforme o som em luz.", color = Muted, fontSize = 13.sp)
+                    Text("YOUR MUSIC.", fontSize = 30.sp, fontWeight = FontWeight.Black, letterSpacing = (-1).sp)
+                    Text("YOUR COLORS.", fontSize = 29.sp, fontWeight = FontWeight.Black, color = Lilac, letterSpacing = (-1).sp)
+                    Text("Teste as cores extraídas das capas antes de conectar a lâmpada.", color = Muted, fontSize = 12.sp)
                 }
-
-                GlowCard {
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("NOW PLAYING", color = Lilac, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp)
-                            Spacer(Modifier.weight(1f))
-                            Text(if (playing) "● PLAYING" else "○ WAITING", color = if (playing) Color(0xFF86EFAC) else Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                Modifier.size(82.dp).clip(RoundedCornerShape(17.dp))
-                                    .background(Brush.linearGradient(listOf(Color(0xFF32105B), Color(0xFF9333EA), Color(0xFFC084FC)))),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Default.MusicNote, null, tint = Color.White, modifier = Modifier.size(38.dp))
-                            }
-                            Spacer(Modifier.width(14.dp))
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Text(if (track.isBlank()) "Waiting for Spotify..." else track,
-                                    fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(if (artist.isBlank()) "Abra o Spotify e dê play" else artist,
-                                    color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(if (accessGranted) "ANDROID MEDIA DETECTION" else "NOTIFICATION ACCESS REQUIRED",
-                                    color = Lilac, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = .7.sp)
-                            }
-                        }
-                        if (!accessGranted) {
-                            Button(
-                                onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
-                                modifier = Modifier.fillMaxWidth().height(48.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Violet),
-                                shape = RoundedCornerShape(14.dp)
-                            ) { Text("CONNECT SPOTIFY", fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp) }
-                            Text("Permita o acesso às notificações para detectar faixa e artista.", color = Muted, fontSize = 11.sp)
-                        }
-                    }
-                }
-
-                GlowCard {
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("AMBIENT SYNC", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
-                                Text("Sincronização de iluminação", color = Muted, fontSize = 11.sp)
-                            }
-                            Switch(
-                                checked = syncEnabled,
-                                onCheckedChange = {
-                                    syncEnabled = it
-                                    prefs.edit().putBoolean("sync_enabled", it).apply()
-                                },
-                                colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Violet,
-                                    uncheckedThumbColor = Muted, uncheckedTrackColor = Color(0xFF393044))
-                            )
-                        }
-                        Box(
-                            Modifier.fillMaxWidth().height(2.dp)
-                                .background(Brush.horizontalGradient(listOf(Color.Transparent, Violet, Lilac, Color.Transparent)))
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Lightbulb, null, tint = Lilac)
-                            Spacer(Modifier.width(8.dp))
-                            Text(if (syncEnabled) "SYNC ENABLED" else "SYNC DISABLED",
-                                color = if (syncEnabled) Color(0xFFD8B4FE) else Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.weight(1f))
-                            Text("BETA", color = Lilac, fontSize = 9.sp, fontWeight = FontWeight.Black)
-                        }
-                        Text("O botão salva sua preferência. O envio de cores à lâmpada ainda depende da identificação do controlador.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
-                    }
-                }
-
                 GlowCard {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("LIVE COLOR", color = Lilac, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.7.sp)
-                            Spacer(Modifier.weight(1f))
-                            Text("PREVIEW", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text("IMAGE SOURCE", color = Lilac, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp)
+                        Text(imageName, color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Button(onClick = { picker.launch("image/*") }, modifier = Modifier.fillMaxWidth().height(50.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Violet), shape = RoundedCornerShape(14.dp)) {
+                            Icon(Icons.Default.Image, null); Spacer(Modifier.width(8.dp)); Text("ESCOLHER CAPA DA GALERIA", fontWeight = FontWeight.ExtraBold)
                         }
-                        val pulse = rememberInfiniteTransition(label = "glow")
-                        val alpha by pulse.animateFloat(initialValue = .72f, targetValue = 1f,
-                            animationSpec = infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulse")
-                        Box(
-                            Modifier.fillMaxWidth().height(72.dp).shadow(18.dp, RoundedCornerShape(16.dp), ambientColor = Violet.copy(alpha = alpha))
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(Brush.horizontalGradient(listOf(Color(0xFF4C1D95), Violet, Lilac)))
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("#9333EA  ·  RGB 147, 51, 234", color = Muted, fontSize = 10.sp)
-                            Spacer(Modifier.weight(1f))
-                            Text("DEMO", color = Lilac, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                        }
+                        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Lilac)
+                        errorMessage?.let { Text(it, color = Color(0xFFFCA5A5), fontSize = 11.sp) }
                     }
                 }
-
                 GlowCard {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Smartphone, null, tint = Lilac)
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("SMART BULB", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                            Text("Aquário Haus · aguardando integração", color = Muted, fontSize = 10.sp)
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("EXTRACTED PALETTE", color = Lilac, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            paletteColors.take(6).forEach { rgb ->
+                                Box(Modifier.weight(1f).height(62.dp).clip(RoundedCornerShape(12.dp)).background(Color(rgb))
+                                    .then(if (chosenColor == rgb) Modifier.border(3.dp, Color.White, RoundedCornerShape(12.dp)) else Modifier)
+                                    .clickable { chosenColor = rgb })
+                            }
                         }
-                        Icon(Icons.Default.Bluetooth, null, tint = Muted)
+                        Text("Toque numa cor para visualizar.", color = Muted, fontSize = 11.sp)
                     }
                 }
-
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Settings, null, tint = Color(0xFF786987), modifier = Modifier.size(12.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("SPOTIFY AMBIENT  •  BUILD 0.2.0", color = Color(0xFF786987), fontSize = 9.sp, letterSpacing = 1.sp)
+                GlowCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("LIVE COLOR PREVIEW", color = Lilac, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp)
+                        Box(Modifier.fillMaxWidth().height(112.dp).clip(RoundedCornerShape(17.dp)).background(Color(chosenColor)))
+                        Text(String.format("#%06X", 0xFFFFFF and chosenColor), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text("RGB ${android.graphics.Color.red(chosenColor)}, ${android.graphics.Color.green(chosenColor)}, ${android.graphics.Color.blue(chosenColor)}", color = Muted, fontSize = 11.sp)
+                    }
                 }
+                GlowCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("NEXT STEP", color = Lilac, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.5.sp)
+                        Text("Esta versão testa a paleta no celular. Ainda não envia comandos à lâmpada.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
+                        Text("AndroidX Palette · processamento local · sem login Spotify.", color = Muted, fontSize = 10.sp)
+                    }
+                }
+                Text("SPOTIFY AMBIENT · COLOR LAB BETA 0.3.0", Modifier.fillMaxWidth(), color = Color(0xFF786987), fontSize = 9.sp, letterSpacing = 1.sp)
             }
         }
     }
