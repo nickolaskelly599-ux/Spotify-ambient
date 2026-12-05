@@ -7,11 +7,11 @@ android {
     namespace = "com.nickolas.spotifyambient"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.nickolas.spotifyambient"
+        applicationId = "com.nickolas.spotifyambient.beta"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.3.0-beta"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -29,5 +29,6 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.palette:palette-ktx:1.0.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
