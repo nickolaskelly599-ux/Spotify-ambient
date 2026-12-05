@@ -88,7 +88,7 @@ class SpotifyNotificationListener : NotificationListenerService() {
             .putString("track", title)
             .putString("artist", artist)
             .putBoolean("playing", true)
-            .putBoolean("art_available", artSaved || prefs.getBoolean("art_available", false))
+            .putBoolean("art_available", artSaved)
             .putLong("updated_at", System.currentTimeMillis())
             .apply()
     }
