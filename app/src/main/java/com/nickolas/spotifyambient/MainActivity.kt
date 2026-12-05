@@ -71,7 +71,7 @@ class SpotifyNotificationListener : NotificationListenerService() {
         var artSaved = false
         val art = try {
             val picture = extras.get(Notification.EXTRA_PICTURE) as? Bitmap
-            val large = n.largeIcon?.loadDrawable(this)?.toBitmapSafe()
+            val large = extras.get(Notification.EXTRA_LARGE_ICON) as? Bitmap
             picture ?: large
         } catch (_: Exception) { null }
 
