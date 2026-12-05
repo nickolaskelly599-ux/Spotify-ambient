@@ -24,7 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AudioLines
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.MusicNote
@@ -126,7 +126,7 @@ private fun AmbientScreen() {
                         Modifier.size(44.dp).clip(RoundedCornerShape(15.dp))
                             .background(Brush.linearGradient(listOf(Color(0xFF4C1D95), Violet, Lilac))),
                         contentAlignment = Alignment.Center
-                    ) { Icon(Icons.Default.AudioLines, null, tint = Color.White, modifier = Modifier.size(25.dp)) }
+                    ) { Icon(Icons.Default.GraphicEq, null, tint = Color.White, modifier = Modifier.size(25.dp)) }
                     Spacer(Modifier.width(12.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text("AMBIENT", fontSize = 18.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
