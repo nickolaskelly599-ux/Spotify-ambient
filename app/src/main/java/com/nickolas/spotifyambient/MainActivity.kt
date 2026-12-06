@@ -147,17 +147,34 @@ private fun AmbientScreen() {
                 val file = File(context.filesDir, "spotify_art.png")
                 if (!file.exists()) return@runCatching null
                 val bitmap = android.graphics.BitmapFactory.decodeFile(file.absolutePath) ?: return@runCatching null
-                val p = Palette.from(bitmap).maximumColorCount(16).generate()
-                val colors = listOfNotNull(p.vibrantSwatch, p.darkVibrantSwatch, p.lightVibrantSwatch,
-                    p.mutedSwatch, p.darkMutedSwatch, p.lightMutedSwatch)
-                    .distinctBy { it.rgb }.map { it.rgb }
-                if (colors.isEmpty()) listOf(p.getDominantColor(0xFF9333EA.toInt())) else colors
+                val p = Palette.from(bitmap).maximumColorCount(32).generate()
+                val hsvCandidates = p.swatches.mapNotNull { swatch ->
+                    val hsv = FloatArray(3)
+                    android.graphics.Color.colorToHSV(swatch.rgb, hsv)
+                    // Descarta branco, preto e cinza; prioriza tons com cor perceptível.
+                    if (hsv[1] < 0.20f || hsv[2] < 0.22f || hsv[2] > 0.97f) null
+                    else {
+                        val brownPenalty = if (hsv[0] in 12f..48f) 0.22f else 0f
+                        val populationRatio = swatch.population.toFloat() /
+                            (bitmap.width.toLong() * bitmap.height.toLong()).coerceAtLeast(1L).toFloat()
+                        val score = hsv[1] * 0.78f + populationRatio.coerceIn(0f, 0.15f) - brownPenalty
+                        Triple(hsv, score)
+                    }
+                }.sortedByDescending { it.second }
+                val vivid = hsvCandidates.take(6).map { (hsv, _) ->
+                    // Preserva o matiz da capa, mas aumenta bastante a saturação.
+                    hsv[1] = maxOf(hsv[1], 0.88f)
+                    hsv[2] = hsv[2].coerceIn(0.58f, 0.92f)
+                    android.graphics.Color.HSVToColor(hsv)
+                }.distinct()
+                if (vivid.isNotEmpty()) vivid
+                else listOf(0xFF9333EA.toInt(), 0xFF2563EB.toInt(), 0xFFDB2777.toInt())
             }.getOrNull()
         }
         if (!palette.isNullOrEmpty()) {
             paletteColors = palette
             chosenColor = palette.first()
-            paletteStatus = "Paleta atualizada da capa"
+            paletteStatus = "Cores saturadas selecionadas · tons neutros descartados"
         } else {
             paletteStatus = "Spotify não disponibilizou a imagem da capa nesta notificação"
         }
@@ -225,7 +242,7 @@ private fun AmbientScreen() {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("LIVE EXTRACTED PALETTE", color = Lilac, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.2.sp)
                             Spacer(Modifier.weight(1f))
-                            Text("VIBRANT", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            Text("SATURATED", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             paletteColors.take(6).forEach { rgb ->
